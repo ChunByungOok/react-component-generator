@@ -29,7 +29,7 @@
 - 이중 방어를 하나만 남기지 않는다. 시스템 프롬프트가 "코드펜스 금지"(`server/index.ts:16`), "끝에 `render(...)` 호출"(`:12`)을 요구하는데도 서버는 `stripCodeFences`와 `ensureRenderCall`로 다시 보정한다 (`server/index.ts:188`). 모델이 규칙을 어기는 경우를 막는 장치이므로 프롬프트만 믿고 제거하지 않는다.
 - 프롬프트 규칙과 미리보기 제약은 한 묶음이다. react-live `noInline` 모드는 `render()` 호출이 있어야 그린다 (`server/generator.ts:12-14`). 프롬프트의 "import 금지", "TypeScript 문법 금지"(`server/index.ts:11`, `:20`)를 완화하면 미리보기가 런타임 에러로 깨진다.
 - 에러 분류는 메시지 문자열에 결합되어 있다. `message.includes('503')`/`'429'`로 사용자 문구를 고른다 (`server/index.ts:194`, `:201`). 업스트림 에러 메시지 형식(`... API error: ${status}`)을 바꾸면 분류가 조용히 무력화된다.
-- `Provider` 타입이 두 곳에 따로 있다 (`server/index.ts:57`, `src/types/index.ts:1`). 프로바이더를 추가하면 양쪽과 `src/App.tsx`의 `PROVIDER_CONFIG`, `ENV_KEYS`를 함께 수정한다. 서버 기본값은 `anthropic`(`server/index.ts:161`)이고 프런트 기본값은 `google`(`src/App.tsx:16`)이다.
+- `Provider` 타입이 두 곳에 따로 있다 (`server/index.ts:57`, `src/types/index.ts:1`). 프로바이더를 추가하면 양쪽과 `src/App.tsx`의 `PROVIDER_CONFIG`, `ENV_KEYS`를 함께 수정한다. 서버 기본값은 `anthropic`(`server/index.ts:161`)이고 프런트 기본값은 `google`(`src/App.tsx:26`)이다.
 - 테스트 경계: 부수효과 없는 순수 로직(`server/generator.ts`, `server/fallback.ts`)만 테스트가 있다 (`server/generator.ts:1-2`). `server/index.ts`는 `Bun.serve`를 임포트 시점에 실행하므로 테스트하지 않는다. 새 서버 로직은 순수 모듈로 분리해 테스트를 함께 추가한다.
 
 ## Project Context
