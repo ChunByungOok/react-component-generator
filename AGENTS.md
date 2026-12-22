@@ -22,6 +22,10 @@
   - Google은 키를 URL 쿼리로 보낸다 (`server/index.ts:99`). 에러에 `url`이나 `response.url`을 넣으면 키가 유출된다. 에러는 상태 코드만 담는다 (`server/index.ts:86`, `:112`).
 - `.env`는 커밋하지 않는다 (`.gitignore`). 키를 코드에 하드코딩하지 않는다.
 - 서버 포트 3002는 Vite 프록시와 짝이다 (`server/index.ts:139`, `vite.config.ts:11`). 한쪽만 바꾸면 `/api` 호출이 전부 실패한다.
+- 민감 파일은 읽거나 수정하거나 출력하지 않는다. 대상은 `.env`, `.env.*`, `*.env`, 이름에 `credential`/`secret`이 들어간 파일, `*.pem`, `*.key`, `id_rsa*`, `.npmrc`, `.netrc`, `.aws/`, `.ssh/`, `.claude/settings.local.json`이다.
+  - `.claude/settings.json`의 `permissions.deny`가 Read/Edit/Bash/PowerShell 경로를 차단한다. 이 항목을 지우거나 완화하지 않는다.
+  - 차단되면 우회하지 않는다. `cat`, `Get-Content`, `grep`, 환경변수 덤프(`printenv`, `Get-ChildItem Env:`), 다른 도구로 같은 내용을 읽는 것도 금지다. 값이 필요하면 사용자에게 직접 요청한다.
+  - 키 설정 여부는 `/api/config`의 boolean으로만 확인한다. 새 환경변수가 필요하면 값 없이 변수 이름만 `README.md`에 적는다.
 
 ### 팀 고유 규칙
 
@@ -31,6 +35,13 @@
 - 에러 분류는 메시지 문자열에 결합되어 있다. `message.includes('503')`/`'429'`로 사용자 문구를 고른다 (`server/index.ts:194`, `:201`). 업스트림 에러 메시지 형식(`... API error: ${status}`)을 바꾸면 분류가 조용히 무력화된다.
 - `Provider` 타입이 두 곳에 따로 있다 (`server/index.ts:57`, `src/types/index.ts:1`). 프로바이더를 추가하면 양쪽과 `src/App.tsx`의 `PROVIDER_CONFIG`, `ENV_KEYS`를 함께 수정한다. 서버 기본값은 `anthropic`(`server/index.ts:161`)이고 프런트 기본값은 `google`(`src/App.tsx:26`)이다.
 - 테스트 경계: 부수효과 없는 순수 로직(`server/generator.ts`, `server/fallback.ts`)만 테스트가 있다 (`server/generator.ts:1-2`). `server/index.ts`는 `Bun.serve`를 임포트 시점에 실행하므로 테스트하지 않는다. 새 서버 로직은 순수 모듈로 분리해 테스트를 함께 추가한다.
+
+## 코드 평가 규칙
+
+- 메인 에이전트가 코드를 생성하거나 수정하는 작업을 끝내면, 사용자에게 완료를 보고하기 전에 `evaluator` 서브 에이전트(`.claude/agents/evaluator.md`)를 호출한다.
+- 호출 프롬프트에 변경한 파일 경로 목록과 작업 의도를 담는다. 평가자는 읽기 전용이며 변경 코드를 틀렸다고 가정하고 적대적으로 검토한다.
+- 치명/높음 결함은 고친 뒤 다시 평가를 받는다. 지적을 반영하지 않을 때는 이유를 사용자에게 밝힌다. 평가 결과를 숨기거나 요약에서 빼지 않는다.
+- 문서, 설정만 바꾼 작업처럼 코드가 없는 변경은 대상이 아니다.
 
 ## Project Context
 
