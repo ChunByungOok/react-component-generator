@@ -1,3 +1,5 @@
+import { PublicError } from './errors';
+
 // AI 응답 텍스트를 react-live에서 실행 가능한 코드로 정규화하는 순수 함수들.
 // 부수효과(Bun.serve 등)가 없어 단위 테스트가 가능하다.
 
@@ -30,7 +32,7 @@ export function ensureRenderCall(code: string): string {
 export function finalizeCode(text: string): string {
   const stripped = stripCodeFences(text);
   if (!stripped) {
-    throw new Error('모델이 빈 응답을 반환했습니다. 다른 표현으로 다시 시도해주세요.');
+    throw new PublicError('모델이 빈 응답을 반환했습니다. 다른 표현으로 다시 시도해주세요.');
   }
   return ensureRenderCall(stripped);
 }

@@ -180,6 +180,17 @@ describe('useComponentGenerator 저장/복원', () => {
     expect(result.current.streaming).toBeNull();
   });
 
+  it('요청이 너무 커서 413이 오면 한국어 안내를 표시한다', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 413 })));
+    const { result } = renderHook(() => useComponentGenerator());
+
+    await act(async () => {
+      await result.current.generate('카드', undefined, 'google');
+    });
+
+    expect(result.current.error).toBe('요청이 너무 큽니다. 프롬프트를 줄여 다시 시도해주세요.');
+  });
+
   it('done 이벤트 없이 스트림이 끊기면 에러를 표시한다', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ndjsonResponse([{ type: 'delta', text: 'x' }])));
     const { result } = renderHook(() => useComponentGenerator());

@@ -57,6 +57,9 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
       });
 
       // 스트림이 시작되기 전의 에러(키 누락 등)는 일반 JSON 응답으로 온다.
+      if (res.status === 413) {
+        throw new Error('요청이 너무 큽니다. 프롬프트를 줄여 다시 시도해주세요.');
+      }
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Failed to generate component');

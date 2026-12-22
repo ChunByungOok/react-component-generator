@@ -1,3 +1,5 @@
+import { PublicError } from './errors';
+
 // 스트리밍 응답 처리용 순수 함수들. 부수효과가 없어 단위 테스트가 가능하다.
 
 /**
@@ -28,7 +30,7 @@ export function extractAnthropicDelta(json: string): string {
 
   if (event.type === 'error') {
     // 업스트림 에러 본문은 싣지 않고 고정 문구만 던진다.
-    throw new Error('Claude API error: stream');
+    throw new PublicError('Claude API error: stream');
   }
 
   if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
@@ -48,14 +50,25 @@ export function extractGoogleDelta(json: string): string {
 
   const candidate = chunk.candidates?.[0];
   if (candidate?.finishReason === 'MAX_TOKENS') {
-    throw new Error('생성된 코드가 너무 길어 잘렸습니다. 더 간단한 컴포넌트를 요청해주세요.');
+    throw new PublicError('생성된 코드가 너무 길어 잘렸습니다. 더 간단한 컴포넌트를 요청해주세요.');
   }
 
   return candidate?.content?.parts?.map((part) => part.text ?? '').join('') ?? '';
 }
 
-/** 에러 메시지를 사용자 문구와 HTTP 상태로 분류한다. 메시지의 상태 코드 문자열에 결합되어 있다. */
-export function classifyError(message: string): { status: number; error: string } {
+const GENERIC_ERROR = '서버에서 요청을 처리하지 못했습니다.';
+
+/**
+ * 에러를 사용자 문구와 HTTP 상태로 분류한다. 503/429는 메시지의 상태 코드 문자열에 결합되어 있다.
+ * PublicError가 아닌 에러의 메시지는 URL(API 키 포함)이 섞일 수 있어 응답에 싣지 않고 고정 문구로 바꾼다.
+ */
+export function classifyError(err: unknown): { status: number; error: string } {
+  if (!(err instanceof PublicError)) {
+    return { status: 500, error: GENERIC_ERROR };
+  }
+
+  // 상태 코드 문자열 검사는 우리가 만든 PublicError에만 적용한다. 일반 에러 메시지의 우연한 숫자와 섞이지 않게 한다.
+  const message = err.message;
   if (message.includes('503')) {
     return { status: 503, error: 'API 서버가 일시적으로 과부하 상태입니다. 잠시 후 다시 시도해주세요.' };
   }
@@ -84,7 +97,7 @@ export async function* readSseText(
         text = extract(json);
       } catch (err) {
         // extract가 일부러 던진 에러(잘림 등)는 그대로 올리고, 파싱 실패만 고정 문구로 바꾼다.
-        if (err instanceof SyntaxError) throw new Error('응답 형식을 해석하지 못했습니다.');
+        if (err instanceof SyntaxError) throw new PublicError('응답 형식을 해석하지 못했습니다.');
         throw err;
       }
       if (text) texts.push(text);
