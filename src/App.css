@@ -171,6 +171,16 @@
   color: #9a8670;
 }
 
+.prompt-error {
+  padding: 8px 12px;
+  background: #ffe3e8;
+  border: var(--border);
+  border-left-width: 8px;
+  border-left-color: var(--danger);
+  color: #7a0d20;
+  line-height: 1.6;
+}
+
 .btn-generate {
   justify-self: start;
   height: 44px;
