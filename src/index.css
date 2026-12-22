@@ -1,0 +1,57 @@
+@import 'galmuri/dist/galmuri.css';
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: light;
+  font-synthesis: none;
+  --font-ui: Galmuri11, 'Malgun Gothic', system-ui, sans-serif;
+  --font-code: GalmuriMono11, Consolas, monospace;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  background-color: #6b4423;
+  /* 4px 디더링 패턴: 구형 워크벤치 바탕화면 질감 */
+  background-image: conic-gradient(
+    rgba(255, 255, 255, 0.06) 25%,
+    transparent 0 50%,
+    rgba(255, 255, 255, 0.06) 0 75%,
+    transparent 0
+  );
+  background-size: 4px 4px;
+  color: #1a110a;
+  min-height: 100vh;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid #ff8a00;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
