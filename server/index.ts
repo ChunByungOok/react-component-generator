@@ -1,4 +1,6 @@
 import { finalizeCode } from './generator';
+import { PublicError } from './errors';
+import { validateRequest, type Provider } from './request';
 import { withModelFallback } from './fallback';
 import { readSseText, extractAnthropicDelta, extractGoogleDelta, classifyError } from './stream';
 
@@ -55,8 +57,6 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
-type Provider = 'anthropic' | 'google';
-
 const ENV_KEYS: Record<Provider, string | undefined> = {
   anthropic: process.env.ANTHROPIC_API_KEY,
   google: process.env.GOOGLE_API_KEY,
@@ -89,7 +89,7 @@ async function streamAnthropic(
   });
 
   if (!response.ok) {
-    throw new Error(`Claude API error: ${response.status}`);
+    throw new PublicError(`Claude API error: ${response.status}`);
   }
 
   return readSseText(response, extractAnthropicDelta);
@@ -101,7 +101,7 @@ async function openGoogleStream(
   model: string,
   signal: AbortSignal
 ): Promise<AsyncGenerator<string>> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
 
   const response = await fetch(url, {
     method: 'POST',
@@ -115,7 +115,7 @@ async function openGoogleStream(
   });
 
   if (!response.ok) {
-    throw new Error(`Gemini API error: ${response.status}`);
+    throw new PublicError(`Gemini API error: ${response.status}`);
   }
 
   return readSseText(response, extractGoogleDelta);
@@ -139,6 +139,8 @@ function encodeEvent(event: object): Uint8Array {
 
 const server = Bun.serve({
   port: 3002,
+  // 프롬프트는 500자 제한이라 이 정도면 충분하다. 과도한 본문은 Bun이 거부한다.
+  maxRequestBodySize: 64 * 1024,
   async fetch(req) {
     if (req.method === 'OPTIONS') {
       return new Response(null, { headers: CORS_HEADERS });
@@ -160,24 +162,22 @@ const server = Bun.serve({
 
     if (req.method === 'POST' && url.pathname === '/api/generate') {
       try {
-        const { prompt, apiKey, provider = 'anthropic' } = (await req.json()) as {
-          prompt: string;
-          apiKey?: string;
-          provider?: Provider;
-        };
+        // 잘못된 JSON은 undefined로 넘겨 validateRequest가 400으로 거부하게 한다.
+        const validation = validateRequest(await req.json().catch(() => undefined));
 
+        if (!validation.ok) {
+          return Response.json(
+            { error: validation.error },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+
+        const { prompt, apiKey, provider } = validation.value;
         const resolvedKey = resolveApiKey(provider, apiKey);
 
         if (!resolvedKey) {
           return Response.json(
             { error: `API key is required. Set ${provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'GOOGLE_API_KEY'} in .env or enter it manually.` },
-            { status: 400, headers: CORS_HEADERS }
-          );
-        }
-
-        if (!prompt) {
-          return Response.json(
-            { error: 'Prompt is required' },
             { status: 400, headers: CORS_HEADERS }
           );
         }
@@ -208,8 +208,7 @@ const server = Bun.serve({
               }
               send({ type: 'done', code: finalizeCode(text) });
             } catch (err) {
-              const message = err instanceof Error ? err.message : 'Unknown error';
-              send({ type: 'error', error: classifyError(message).error });
+              send({ type: 'error', error: classifyError(err).error });
             } finally {
               if (!closed) controller.close();
             }
@@ -224,8 +223,7 @@ const server = Bun.serve({
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache' },
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unknown error';
-        const { status, error } = classifyError(message);
+        const { status, error } = classifyError(err);
         return Response.json({ error }, { status, headers: CORS_HEADERS });
       }
     }

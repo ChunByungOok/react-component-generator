@@ -6,6 +6,7 @@ import {
   classifyError,
   readSseText,
 } from './stream';
+import { PublicError } from './errors';
 
 describe('splitSseData', () => {
   it('완결된 data 줄의 페이로드를 꺼낸다', () => {
@@ -72,21 +73,41 @@ describe('extractGoogleDelta', () => {
 
 describe('classifyError', () => {
   it('503 메시지는 과부하 안내와 503 상태로 분류한다', () => {
-    expect(classifyError('Gemini API error: 503')).toEqual({
+    expect(classifyError(new PublicError('Gemini API error: 503'))).toEqual({
       status: 503,
       error: 'API 서버가 일시적으로 과부하 상태입니다. 잠시 후 다시 시도해주세요.',
     });
   });
 
   it('429 메시지는 요청 과다 안내와 429 상태로 분류한다', () => {
-    expect(classifyError('Claude API error: 429')).toEqual({
+    expect(classifyError(new PublicError('Claude API error: 429'))).toEqual({
       status: 429,
       error: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.',
     });
   });
 
-  it('그 외 메시지는 그대로 500으로 분류한다', () => {
-    expect(classifyError('boom')).toEqual({ status: 500, error: 'boom' });
+  it('PublicError의 메시지는 그대로 500으로 전달한다', () => {
+    expect(classifyError(new PublicError('Claude API error: 401'))).toEqual({
+      status: 500,
+      error: 'Claude API error: 401',
+    });
+  });
+
+  it('PublicError가 아닌 에러의 메시지는 응답에 싣지 않고 고정 문구로 바꾼다', () => {
+    const result = classifyError(new Error('fetch failed https://x.test/m:stream?key=SECRET123'));
+    expect(result).toEqual({ status: 500, error: '서버에서 요청을 처리하지 못했습니다.' });
+    expect(JSON.stringify(result)).not.toContain('SECRET123');
+  });
+
+  it('PublicError가 아닌 에러는 메시지에 503이 들어 있어도 상태 코드로 분류하지 않는다', () => {
+    expect(classifyError(new Error('fetch failed ...key=AIza503xyz'))).toEqual({
+      status: 500,
+      error: '서버에서 요청을 처리하지 못했습니다.',
+    });
+  });
+
+  it('Error가 아닌 값도 고정 문구로 분류한다', () => {
+    expect(classifyError('boom')).toEqual({ status: 500, error: '서버에서 요청을 처리하지 못했습니다.' });
   });
 });
 
