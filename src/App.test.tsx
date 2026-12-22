@@ -8,13 +8,11 @@ describe('App 상태 유지', () => {
     localStorage.clear();
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url === '/api/generate'
-            ? { code: 'render(<b>ok</b>)' }
-            : { envKeys: { anthropic: false, google: false } },
-      })),
+      vi.fn(async (url: string) =>
+        url === '/api/generate'
+          ? new Response(JSON.stringify({ type: 'done', code: 'render(<b>ok</b>)' }) + '\n')
+          : Response.json({ envKeys: { anthropic: false, google: false } }),
+      ),
     );
   });
 

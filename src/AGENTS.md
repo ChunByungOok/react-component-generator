@@ -20,6 +20,7 @@ React 19 프런트엔드. 상태는 `useComponentGenerator` 훅(`src/hooks/useCo
 ## Testing Strategy
 
 - 실행: `bun run test`. 컴포넌트 테스트는 `*.test.tsx`로 대상 옆에 둔다. `src/test/setup.ts`가 각 테스트 후 `cleanup()`을 호출한다.
+- 스트리밍 중에는 `StreamingCard`(코드 탭, 실시간 코드)를 보여 주고, 완료되면 `streaming`이 비워지며 새 `ComponentCard`(기본 '미리보기' 탭)가 맨 앞에 추가된다. `useComponentGenerator`는 생성 중 재호출을 무시하고 언마운트 시 요청을 abort한다.
 - 테스트 대상: `PromptInput`, `App`(상태 유지), `useComponentGenerator`, `useLocalStorage`, `utils/*`. 프롬프트 길이 제한(500자)은 `validatePrompt`가 단일 기준이므로 UI에서 숫자를 따로 쓰지 않는다. 버튼 이름(`컴포넌트 생성`, `생성 중...`)을 접근 가능한 이름으로 조회하므로 (`PromptInput.test.tsx`), 이 문구를 바꾸면 테스트도 함께 고친다.
 
 ## Local Golden Rules

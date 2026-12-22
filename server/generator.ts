@@ -22,3 +22,15 @@ export function ensureRenderCall(code: string): string {
   }
   return code;
 }
+
+/**
+ * 모델이 모은 전체 응답을 최종 코드로 정리한다. 후처리 순서(stripCodeFences -> ensureRenderCall)를 지키며,
+ * 내용이 비어 있으면(안전 필터 등) 빈 컴포넌트가 저장되지 않도록 에러를 던진다.
+ */
+export function finalizeCode(text: string): string {
+  const stripped = stripCodeFences(text);
+  if (!stripped) {
+    throw new Error('모델이 빈 응답을 반환했습니다. 다른 표현으로 다시 시도해주세요.');
+  }
+  return ensureRenderCall(stripped);
+}

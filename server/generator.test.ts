@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stripCodeFences, ensureRenderCall } from './generator';
+import { stripCodeFences, ensureRenderCall, finalizeCode } from './generator';
 
 describe('stripCodeFences', () => {
   it('언어 태그가 붙은 코드펜스를 제거한다', () => {
@@ -36,5 +36,21 @@ describe('ensureRenderCall', () => {
   it('대문자로 시작하는 컴포넌트 선언이 없으면 원본을 그대로 반환한다', () => {
     const code = 'const value = 42;';
     expect(ensureRenderCall(code)).toBe(code);
+  });
+});
+
+describe('finalizeCode', () => {
+  it('코드펜스를 벗기고 render 호출을 보정한 최종 코드를 반환한다', () => {
+    expect(finalizeCode('```jsx\nconst Card = () => null;\n```')).toBe(
+      'const Card = () => null;\n\nrender(<Card />);'
+    );
+  });
+
+  it('모델 응답이 비어 있으면 에러를 던진다', () => {
+    expect(() => finalizeCode('  \n ')).toThrow('빈 응답');
+  });
+
+  it('코드펜스만 있고 내용이 없어도 에러를 던진다', () => {
+    expect(() => finalizeCode('```\n```')).toThrow('빈 응답');
   });
 });
