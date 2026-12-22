@@ -1,0 +1,54 @@
+# AGENTS.md
+
+## Operational Commands
+
+패키지 매니저는 bun 고정이다 (`bun.lock`). npm/yarn/pnpm으로 설치하지 않는다.
+
+- 개발 서버(API 3002 + Vite 동시): `bun run dev`
+- 테스트: `bun run test` (감시 모드는 `bun run test:watch`)
+- 린트: `bun run lint`
+- 빌드(타입 체크 포함): `bun run build`
+
+`bun test`를 직접 실행하지 않는다. 테스트는 vitest + jsdom 설정(`vite.config.ts:16-21`)에 의존하며, bun 자체 러너는 이 설정을 읽지 않아 React 테스트가 깨진다. 항상 `bun run test`를 쓴다.
+
+작업을 끝내기 전에 `bun run lint`, `bun run test`, `bun run build`를 통과시킨다.
+
+## Golden Rules
+
+### Immutable
+
+- API 키 값을 클라이언트 응답, 로그, 에러 메시지에 절대 싣지 않는다.
+  - `/api/config`는 키 존재 여부(boolean)만 반환한다 (`server/index.ts:147-157`).
+  - Google은 키를 URL 쿼리로 보낸다 (`server/index.ts:99`). 에러에 `url`이나 `response.url`을 넣으면 키가 유출된다. 에러는 상태 코드만 담는다 (`server/index.ts:86`, `:112`).
+- `.env`는 커밋하지 않는다 (`.gitignore`). 키를 코드에 하드코딩하지 않는다.
+- 서버 포트 3002는 Vite 프록시와 짝이다 (`server/index.ts:139`, `vite.config.ts:11`). 한쪽만 바꾸면 `/api` 호출이 전부 실패한다.
+
+### 팀 고유 규칙
+
+- Provider 처리는 비대칭이다. Google만 모델 폴백(`server/index.ts:134-136`)과 `MAX_TOKENS` 잘림 검사(`:123-125`)가 있고 Anthropic 경로에는 둘 다 없다. 한쪽 변경이 다른 쪽에도 필요한지 매번 확인하고, 일부러 맞추지 않은 부분을 임의로 통일하지 않는다.
+- 이중 방어를 하나만 남기지 않는다. 시스템 프롬프트가 "코드펜스 금지"(`server/index.ts:16`), "끝에 `render(...)` 호출"(`:12`)을 요구하는데도 서버는 `stripCodeFences`와 `ensureRenderCall`로 다시 보정한다 (`server/index.ts:188`). 모델이 규칙을 어기는 경우를 막는 장치이므로 프롬프트만 믿고 제거하지 않는다.
+- 프롬프트 규칙과 미리보기 제약은 한 묶음이다. react-live `noInline` 모드는 `render()` 호출이 있어야 그린다 (`server/generator.ts:12-14`). 프롬프트의 "import 금지", "TypeScript 문법 금지"(`server/index.ts:11`, `:20`)를 완화하면 미리보기가 런타임 에러로 깨진다.
+- 에러 분류는 메시지 문자열에 결합되어 있다. `message.includes('503')`/`'429'`로 사용자 문구를 고른다 (`server/index.ts:194`, `:201`). 업스트림 에러 메시지 형식(`... API error: ${status}`)을 바꾸면 분류가 조용히 무력화된다.
+- `Provider` 타입이 두 곳에 따로 있다 (`server/index.ts:57`, `src/types/index.ts:1`). 프로바이더를 추가하면 양쪽과 `src/App.tsx`의 `PROVIDER_CONFIG`, `ENV_KEYS`를 함께 수정한다. 서버 기본값은 `anthropic`(`server/index.ts:161`)이고 프런트 기본값은 `google`(`src/App.tsx:16`)이다.
+- 테스트 경계: 부수효과 없는 순수 로직(`server/generator.ts`, `server/fallback.ts`)만 테스트가 있다 (`server/generator.ts:1-2`). `server/index.ts`는 `Bun.serve`를 임포트 시점에 실행하므로 테스트하지 않는다. 새 서버 로직은 순수 모듈로 분리해 테스트를 함께 추가한다.
+
+## Project Context
+
+프롬프트를 입력하면 AI가 React 컴포넌트를 생성하고 react-live로 즉시 미리보기하는 도구.
+
+Tech Stack: React 19, TypeScript, Vite, Bun(API 서버), react-live, Vitest, Anthropic/Gemini API.
+
+## Standards and References
+
+- 사용자에게 보이는 문구와 주석은 한국어로 쓴다. 식별자는 영어.
+- 커밋은 `/commit` 스킬을 따른다: `feat|fix|refactor|chore: 한국어 요약`. push, amend, force는 하지 않는다.
+- 설치와 실행 방법은 `README.md`를 따른다.
+
+## Context Map
+
+- **[API 서버/프롬프트/프로바이더 수정](./server/AGENTS.md)** — `server/` 아래 코드를 고칠 때.
+- **[UI/테마/스타일 수정](./src/AGENTS.md)** — `src/` 아래 컴포넌트와 CSS를 고칠 때.
+
+## Maintenance Policy
+
+이 문서의 규칙이 코드와 어긋나는 것을 발견하면 작업을 마친 뒤 수정안을 제안한다. 인용한 라인 번호는 코드가 바뀌면 낡으므로, 파일을 고쳤다면 해당 근거를 함께 갱신한다.
