@@ -1,5 +1,6 @@
-import { stripCodeFences, ensureRenderCall } from './generator';
+import { finalizeCode } from './generator';
 import { withModelFallback } from './fallback';
+import { readSseText, extractAnthropicDelta, extractGoogleDelta, classifyError } from './stream';
 
 // 우선순위 순서. 앞 모델이 실패하면 다음 모델로 폴백한다.
 const GOOGLE_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash'];
@@ -65,7 +66,11 @@ function resolveApiKey(provider: Provider, clientKey?: string): string | null {
   return clientKey || ENV_KEYS[provider] || null;
 }
 
-async function callAnthropic(prompt: string, apiKey: string): Promise<string> {
+async function streamAnthropic(
+  prompt: string,
+  apiKey: string,
+  signal: AbortSignal
+): Promise<AsyncGenerator<string>> {
   const response = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -76,27 +81,27 @@ async function callAnthropic(prompt: string, apiKey: string): Promise<string> {
     body: JSON.stringify({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 4096,
+      stream: true,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: prompt }],
     }),
+    signal,
   });
 
   if (!response.ok) {
     throw new Error(`Claude API error: ${response.status}`);
   }
 
-  const data = (await response.json()) as {
-    content: Array<{ type: string; text?: string }>;
-  };
-
-  return data.content
-    .filter((block) => block.type === 'text')
-    .map((block) => block.text)
-    .join('');
+  return readSseText(response, extractAnthropicDelta);
 }
 
-async function callGoogleModel(prompt: string, apiKey: string, model: string): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+async function openGoogleStream(
+  prompt: string,
+  apiKey: string,
+  model: string,
+  signal: AbortSignal
+): Promise<AsyncGenerator<string>> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
 
   const response = await fetch(url, {
     method: 'POST',
@@ -106,33 +111,30 @@ async function callGoogleModel(prompt: string, apiKey: string, model: string): P
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: { maxOutputTokens: 8192 },
     }),
+    signal,
   });
 
   if (!response.ok) {
     throw new Error(`Gemini API error: ${response.status}`);
   }
 
-  const data = (await response.json()) as {
-    candidates: Array<{
-      content: { parts: Array<{ text?: string }> };
-      finishReason?: string;
-    }>;
-  };
-
-  const candidate = data.candidates?.[0];
-  if (candidate?.finishReason === 'MAX_TOKENS') {
-    throw new Error('생성된 코드가 너무 길어 잘렸습니다. 더 간단한 컴포넌트를 요청해주세요.');
-  }
-
-  return (
-    candidate?.content?.parts
-      ?.map((part) => part.text)
-      ?.join('') ?? ''
-  );
+  return readSseText(response, extractGoogleDelta);
 }
 
-async function callGoogle(prompt: string, apiKey: string): Promise<string> {
-  return withModelFallback(GOOGLE_MODELS, (model) => callGoogleModel(prompt, apiKey, model));
+// 모델 폴백은 스트림이 열리기 전(연결/상태 코드 단계)까지만 적용된다.
+// 첫 조각을 내보낸 뒤에는 다른 모델로 바꿀 수 없다.
+async function streamGoogle(
+  prompt: string,
+  apiKey: string,
+  signal: AbortSignal
+): Promise<AsyncGenerator<string>> {
+  return withModelFallback(GOOGLE_MODELS, (model) => openGoogleStream(prompt, apiKey, model, signal));
+}
+
+const encoder = new TextEncoder();
+
+function encodeEvent(event: object): Uint8Array {
+  return encoder.encode(JSON.stringify(event) + '\n');
 }
 
 const server = Bun.serve({
@@ -180,35 +182,51 @@ const server = Bun.serve({
           );
         }
 
-        const text =
+        // 클라이언트가 끊기면 업스트림 호출도 함께 중단해 토큰 낭비를 막는다.
+        const upstream = new AbortController();
+        if (req.signal.aborted) upstream.abort();
+        else req.signal.addEventListener('abort', () => upstream.abort(), { once: true });
+
+        // 스트림이 열리기 전(연결, 상태 코드)의 실패는 아래 catch에서 일반 JSON 에러로 응답한다.
+        const chunks =
           provider === 'google'
-            ? await callGoogle(prompt, resolvedKey)
-            : await callAnthropic(prompt, resolvedKey);
+            ? await streamGoogle(prompt, resolvedKey, upstream.signal)
+            : await streamAnthropic(prompt, resolvedKey, upstream.signal);
 
-        const code = ensureRenderCall(stripCodeFences(text));
+        let closed = false;
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            // 취소된 스트림에 enqueue/close하면 예외가 나므로 closed 플래그로 막는다.
+            const send = (event: object) => {
+              if (!closed) controller.enqueue(encodeEvent(event));
+            };
+            try {
+              let text = '';
+              for await (const chunk of chunks) {
+                text += chunk;
+                send({ type: 'delta', text: chunk });
+              }
+              send({ type: 'done', code: finalizeCode(text) });
+            } catch (err) {
+              const message = err instanceof Error ? err.message : 'Unknown error';
+              send({ type: 'error', error: classifyError(message).error });
+            } finally {
+              if (!closed) controller.close();
+            }
+          },
+          cancel() {
+            closed = true;
+            upstream.abort();
+          },
+        });
 
-        return Response.json({ code }, { headers: CORS_HEADERS });
+        return new Response(body, {
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache' },
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unknown error';
-
-        if (message.includes('503')) {
-          return Response.json(
-            { error: 'API 서버가 일시적으로 과부하 상태입니다. 잠시 후 다시 시도해주세요.' },
-            { status: 503, headers: CORS_HEADERS }
-          );
-        }
-
-        if (message.includes('429')) {
-          return Response.json(
-            { error: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' },
-            { status: 429, headers: CORS_HEADERS }
-          );
-        }
-
-        return Response.json(
-          { error: message },
-          { status: 500, headers: CORS_HEADERS }
-        );
+        const { status, error } = classifyError(message);
+        return Response.json({ error }, { status, headers: CORS_HEADERS });
       }
     }
 
