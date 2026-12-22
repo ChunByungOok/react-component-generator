@@ -2,6 +2,9 @@ import { useState, useEffect } from 'react';
 import { PromptInput } from './components/PromptInput';
 import { ComponentCard } from './components/ComponentCard';
 import { useComponentGenerator } from './hooks/useComponentGenerator';
+import { useLocalStorage } from './hooks/useLocalStorage';
+import { STORAGE_KEYS } from './utils/storage';
+import { addToHistory } from './utils/promptHistory';
 import type { Provider } from './types';
 import './App.css';
 
@@ -11,9 +14,19 @@ const PROVIDER_CONFIG = {
 } as const;
 
 function App() {
-  const [apiKey, setApiKey] = useState('');
+  const [apiKey, setApiKey] = useLocalStorage(STORAGE_KEYS.apiKey, '', (raw) => {
+    if (typeof raw === 'string') return raw;
+    throw new Error('invalid apiKey');
+  });
+  const [history, setHistory] = useLocalStorage<string[]>(STORAGE_KEYS.history, [], (raw) => {
+    if (Array.isArray(raw) && raw.every((item) => typeof item === 'string')) return raw;
+    throw new Error('invalid history');
+  });
   const [showKey, setShowKey] = useState(false);
-  const [provider, setProvider] = useState<Provider>('google');
+  const [provider, setProvider] = useLocalStorage<Provider>(STORAGE_KEYS.provider, 'google', (raw) => {
+    if (raw === 'anthropic' || raw === 'google') return raw;
+    throw new Error('invalid provider');
+  });
   const [envKeys, setEnvKeys] = useState<Record<Provider, boolean>>({
     anthropic: false,
     google: false,
@@ -35,6 +48,7 @@ function App() {
       alert(`${PROVIDER_CONFIG[provider].label} API 키를 입력하거나 .env에 설정해주세요.`);
       return;
     }
+    setHistory((prev) => addToHistory(prev, prompt));
     generate(prompt, apiKey || undefined, provider);
   };
 
@@ -73,7 +87,7 @@ function App() {
             <h2 className="titlebar-title" id="composer-title">프롬프트</h2>
           </div>
           <div className="window-body">
-            <PromptInput onGenerate={handleGenerate} isLoading={isLoading} />
+            <PromptInput onGenerate={handleGenerate} isLoading={isLoading} history={history} />
           </div>
         </section>
 

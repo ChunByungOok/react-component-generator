@@ -226,6 +226,12 @@
   border-top: 2px dashed var(--ink);
 }
 
+.prompt-history {
+  border-top: none;
+  margin-top: 18px;
+  padding-top: 0;
+}
+
 .examples-label {
   grid-column: 1 / -1;
   color: var(--muted);
